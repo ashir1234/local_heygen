@@ -1,0 +1,8 @@
+# LatentSync env: python 3.10.13 (official setup_env.sh). setup.sh then installs the repo's requirements.txt
+# (torch 2.5.1/cu121, diffusers, insightface, ...). System ffmpeg is used instead of the conda one.
+name: as-latentsync
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10.13
+  - pip

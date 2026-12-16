@@ -76,6 +76,39 @@ The log line `[tts] clone mode: ...` says which mode was used.
 
 Languages: Qwen3-TTS supports zh/en/ja/ko/de/fr/ru/pt/es/it; IndexTTS-2 only en/zh. Neither supports Urdu/Hindi.
 
+### Lip-sync (`stages/lipsync`)
+
+Setup: `bash stages/lipsync/setup.sh [musetalk|latentsync|all]`. Each engine gets its own conda env
+(`as-musetalk`: torch 2.0.1/cu118 + mmcv/mmpose; `as-latentsync`: torch 2.5.1/cu121) with repo and weights in
+`~/avatar-studio-models/`. Run `run.py` with the python of the engine you pick (`lipsync.python` in `config.yaml`):
+
+```bash
+# MuseTalk v1.5 (default engine)
+~/miniforge3/envs/as-musetalk/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
+  --audio speech.wav --out lipsync.mp4 --engine musetalk
+# LatentSync 1.6 (fallback; diffusion-based, sharper mouth, much slower, ~18 GB VRAM)
+~/miniforge3/envs/as-latentsync/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
+  --audio speech.wav --out lipsync.mp4 --engine latentsync
+```
+
+`--video` is a prepared avatar folder (it uses `cache/video.mp4`); consent in its `meta.yaml` is required.
+If the speech is longer than the clip, frames are ping-pong looped (forward, backward, forward, ...) so there is
+no jump cut. The output is H.264 + AAC with the original speech audio.
+
+MuseTalk does a one-time per-avatar preparation (face boxes, blend masks, VAE latents for every frame) and caches
+it in `assets/avatars/<name>/cache/musetalk/`. It is rebuilt only when the avatar video or the `lipsync.musetalk`
+settings change. Frames and masks are stored on disk and streamed, so long or 1080p avatars do not fill RAM.
+LatentSync has no cache; it detects faces on every run.
+
+Measured on the 4090 (480x864 avatar, 25 fps):
+
+| Engine | Speech | Total time | Peak VRAM (torch) | Notes |
+|---|---|---|---|---|
+| MuseTalk, first run for an avatar | 56 s | 328 s | 6.9 GiB | 256 s of that is the one-time avatar prep (67.8 s clip) |
+| MuseTalk, cached avatar | 112 s | 100 s | 6.7 GiB | ~0.9x real time; ping-pong loop exercised |
+| LatentSync | 10 s | 128 s | 13.1 GiB | ~10x real time; 20.3 of 23 GB in use on the card |
+| LatentSync | 56 s | 1707 s | 14.8 GiB | slows to ~29x real time, see troubleshooting |
+
 ## Troubleshooting
 
 - **flash-attn**: not installed. Building it from PyPI fails with `CUDA_HOME environment variable is not set`
@@ -94,3 +127,20 @@ Languages: Qwen3-TTS supports zh/en/ja/ko/de/fr/ru/pt/es/it; IndexTTS-2 only en/
 - **`$'\r': command not found` / `set: -: invalid option` when running a `.sh` file**: the file has Windows
   CRLF line endings. `.gitattributes` forces LF on checkout; for files edited on Windows run `sed -i 's/\r$//' <file>`.
 - **`Failed to initialize NumPy` warning in `check_env.sh`**: harmless; the `torchcheck` env only contains torch.
+- **`Failed to build 'chumpy'` / `No module named 'pip'` (MuseTalk setup)**: chumpy (an mmpose dependency) imports
+  pip in its `setup.py`, which is missing inside pip's isolated build env. `setup.sh` installs it with
+  `--no-build-isolation` first.
+- **`No module named 'pkg_resources'` from mmengine/mmpose**: setuptools 81+ removed `pkg_resources`.
+  `environment.yml` pins `setuptools<81`; in an existing env: `pip install setuptools==80.9.0`.
+- **`gdown: error: unrecognized arguments: --id`**: gdown 5+ dropped `--id`; pass the file id as a plain argument.
+- **MuseTalk hangs then `URLError: Connection timed out` on first run**: its S3FD face detector downloads from
+  adrianbulat.com, which is often unreachable. `setup.sh` pre-seeds `~/.cache/torch/hub/checkpoints/s3fd-619a316812.pth`
+  from a Hugging Face mirror and checks the SHA-256.
+- **`no file named diffusion_pytorch_model.safetensors found in directory models/sd-vae`** (MuseTalk): harmless,
+  diffusers falls back to the `.bin` file.
+- **`No matching distribution found for mediapipe==0.10.11`** (LatentSync setup): that version was removed from
+  PyPI. Only LatentSync's training-data preprocessing and eval use mediapipe, so `setup.sh` skips it.
+- **LatentSync gets ~3x slower per step on long clips**: it keeps every frame on the GPU, and together with the
+  InsightFace/cuDNN sessions (~7 GB) total VRAM passes 24 GB. The Windows driver then silently spills to system
+  RAM ("CUDA sysmem fallback") instead of failing. Keep LatentSync inputs short (~20 s) until the orchestrator
+  feeds it segments.

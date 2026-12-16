@@ -1,0 +1,15 @@
+# MuseTalk env: python 3.10 + torch 2.0.1/cu118 (official versions).
+# setup.sh then installs the repo's requirements.txt and mmcv 2.0.1 / mmdet 3.1.0 / mmpose 1.1.0.
+# LatentSync gets its own env (see setup.sh).
+name: as-musetalk
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - setuptools<81          # mmengine imports pkg_resources, removed in setuptools 81
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu118
+      - torch==2.0.1
+      - torchvision==0.15.2
+      - torchaudio==2.0.2

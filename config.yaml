@@ -19,6 +19,28 @@ avatar:
   face_min_score: 0.7
   min_coverage: 0.9        # share of checked frames that must contain exactly one face
 
+lipsync:
+  engine: musetalk         # musetalk | latentsync
+  python:
+    musetalk: /home/studio/miniforge3/envs/as-musetalk/bin/python
+    latentsync: /home/studio/miniforge3/envs/as-latentsync/bin/python
+  latentsync:              # LatentSync 1.6 (512 px); settings from its inference.sh
+    unet_config: configs/unet/stage2_512.yaml
+    checkpoint: checkpoints/latentsync_unet.pt
+    inference_steps: 20
+    guidance_scale: 1.5
+    deepcache: true
+    seed: 1247
+  musetalk:                # MuseTalk v1.5; defaults from its realtime_inference.py
+    batch_size: 32
+    extra_margin: 10       # extra pixels below the chin in the face crop
+    parsing_mode: jaw
+    left_cheek_width: 90
+    right_cheek_width: 90
+    audio_padding_left: 2
+    audio_padding_right: 2
+    frame_jpeg_quality: 95 # cached avatar frames
+
 tts:
   engine: qwen3            # qwen3 | indextts2
   language: English        # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian
