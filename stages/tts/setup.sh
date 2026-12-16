@@ -25,10 +25,8 @@ setup_qwen3() {
   else
     conda env create -f environment.yml
   fi
-  # Prebuilt wheel: building flash-attn from PyPI needs a full CUDA toolkit (CUDA_HOME).
-  echo "== Qwen3-TTS: flash-attn (prebuilt wheel for torch 2.8 / cu12 / py312) =="
-  "$CONDA_ROOT/envs/as-tts/bin/pip" install -q \
-    "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl"
+  # No flash-attn: the official README recommends it, but on the 4090 it made Qwen3-TTS slower
+  # (RTF 2.0 vs 1.6 with sdpa), and the PyPI build needs a full CUDA toolkit (CUDA_HOME).
   echo "== Qwen3-TTS: weights ($QWEN_REPO @ $QWEN_REV, ~4.5 GB) =="
   "$CONDA_ROOT/envs/as-tts/bin/hf" download "$QWEN_REPO" --revision "$QWEN_REV" \
     --local-dir "$MODELS/qwen3-tts/Qwen3-TTS-12Hz-1.7B-Base"

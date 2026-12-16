@@ -31,17 +31,31 @@ its own uv venv at `~/avatar-studio-models/index-tts/.venv` (its official instal
   --text "Hello there." --voice assets/voices/ashir --out out.wav
 ```
 
+Batch mode (what the orchestrator uses; loads the model and builds the voice prompt once):
+
+```bash
+~/miniforge3/envs/as-tts/bin/python stages/tts/run.py --chunks-file chunks.txt --voice assets/voices/ashir --out-dir chunks/
+# -> chunks/chunk_000.wav, chunk_001.wav, ...  (one line of chunks.txt per chunk)
+```
+
 `--voice` takes a voice folder or an audio file inside one; any format ffmpeg reads works (ogg, mp3, m4a, wav).
-The stage refuses to run unless that folder's `meta.yaml` says `consent: true`. If `meta.yaml` has a `transcript`
-of the sample, Qwen3-TTS uses it for better cloning; otherwise it falls back to speaker-embedding-only cloning.
+The stage refuses to run unless that folder's `meta.yaml` says `consent: true`.
+
+Qwen3-TTS clones best in ICL mode, which needs a transcript of the sample. Order: `--ref-text`, then
+`meta.yaml: transcript`, then an automatic faster-whisper transcript of the trimmed sample, cached in
+`assets/voices/<name>/transcript_cache.txt` (keyed by sample hash + `max_ref_seconds`, so it runs once).
+Whisper is freed before the TTS model loads. If the auto transcript is wrong, put the correct text in `meta.yaml`.
+The log line `[tts] clone mode: ...` says which mode was used.
 
 Languages: Qwen3-TTS supports zh/en/ja/ko/de/fr/ru/pt/es/it; IndexTTS-2 only en/zh. Neither supports Urdu/Hindi.
 
 ## Troubleshooting
 
-- **flash-attn install fails with `CUDA_HOME environment variable is not set`**: building from PyPI needs a full
-  CUDA toolkit. `setup.sh` installs the official prebuilt wheel from the flash-attention GitHub release instead.
-  Note: on this machine flash-attn made Qwen3-TTS *slower* (RTF 2.0 vs 1.5), so `tts.qwen3_attention` defaults to `sdpa`.
+- **flash-attn**: not installed. Building it from PyPI fails with `CUDA_HOME environment variable is not set`
+  (needs a full CUDA toolkit), and with the official prebuilt wheel it made Qwen3-TTS *slower* on the 4090
+  (RTF 2.0 vs 1.6 with `sdpa`).
+- **faster-whisper: `TypeError: open() got an unexpected keyword argument 'metadata_errors'`**: faster-whisper 1.2.1's
+  PyAV decoder is incompatible with PyAV 19.x. `run.py` decodes audio with ffmpeg and passes a numpy array instead.
 - **`syntax error near unexpected token` at the end of a setup script that was running**: bash reads scripts
   incrementally; editing a `.sh` file while it runs corrupts that run. Re-run it.
 - **IndexTTS-2 first run takes ~7 minutes to "load"**: it downloads helper models (w2v-BERT, BigVGAN, etc.) into

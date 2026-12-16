@@ -1,4 +1,5 @@
-# Env for the Qwen3-TTS engine. IndexTTS-2 uses its own uv-managed .venv (see setup.sh).
+# Env for the Qwen3-TTS engine (+ faster-whisper for auto-transcribing voice samples).
+# IndexTTS-2 uses its own uv-managed .venv (see setup.sh).
 name: as-tts
 channels:
   - conda-forge
@@ -10,4 +11,6 @@ dependencies:
       - torch==2.8.0
       - torchaudio==2.8.0
       - qwen-tts==0.1.1
+      - faster-whisper==1.2.1
+      - ctranslate2==4.9.3
       - pyyaml==6.0.3

@@ -9,9 +9,13 @@ paths:
 
 tts:
   engine: qwen3            # qwen3 | indextts2
-  language: Auto           # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian
+  language: English        # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian
   max_ref_seconds: 15      # voice sample is trimmed to this length before cloning
-  qwen3_attention: sdpa    # sdpa | flash_attention_2 (flash-attn measured slower on this machine: RTF 2.0 vs 1.5)
+  qwen3_attention: sdpa    # flash-attn is not installed (measured slower on this machine)
+  batch_size: 8            # qwen3 chunks generated per batch
+  # Auto-transcribes the voice sample when meta.yaml has no transcript (enables Qwen3 ICL cloning).
+  whisper_model: large-v3-turbo
+  whisper_revision: 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
   python:
     qwen3: /home/studio/miniforge3/envs/as-tts/bin/python
     indextts2: /home/studio/avatar-studio-models/index-tts/.venv/bin/python

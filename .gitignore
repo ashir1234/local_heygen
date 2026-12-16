@@ -22,6 +22,7 @@ assets/**/*.png
 assets/**/*.jpg
 assets/**/*.jpeg
 assets/avatars/*/cache/
+assets/voices/*/transcript_cache.txt
 
 __pycache__/
 *.pyc
