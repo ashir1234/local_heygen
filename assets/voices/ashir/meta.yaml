@@ -2,6 +2,7 @@ display_name: Ashir
 owner: Ashir
 consent: true
 created: 2026-12-16
-sample: sample.ogg
-# Exact words spoken in the sample (improves cloning for engines that use it). Leave empty if unknown.
+# Audio of assets/avatars/ashir/sample.mp4 (the old 9 s voice note is kept as sample.ogg).
+sample: sample.wav
+# Exact words spoken in the sample (improves cloning for engines that use it). Empty = auto-transcribe with whisper.
 transcript: ""

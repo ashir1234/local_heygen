@@ -7,6 +7,18 @@ paths:
   assets: assets
   jobs: jobs
 
+orchestrator:
+  python: /home/studio/miniforge3/envs/as-orch/bin/python
+
+avatar:
+  fps: 25                  # MuseTalk/LatentSync are trained on 25 fps
+  max_short_side: 1080     # "1080p max": the shorter side is capped, aspect ratio kept
+  crf: 16                  # near-lossless intermediate
+  face_model: yunet/face_detection_yunet_2026may.onnx   # relative to paths.models
+  face_check_every: 5      # check every Nth frame
+  face_min_score: 0.7
+  min_coverage: 0.9        # share of checked frames that must contain exactly one face
+
 tts:
   engine: qwen3            # qwen3 | indextts2
   language: English        # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian

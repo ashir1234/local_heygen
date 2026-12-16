@@ -1,0 +1,11 @@
+# Lightweight orchestrator env: no torch. Stages run in their own envs as subprocesses.
+name: as-orch
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - pyyaml==6.0.3
+      - numpy==2.3.5
+      - opencv-python-headless==5.1.0.95

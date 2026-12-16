@@ -51,9 +51,10 @@ def resolve_voice(voice):
 
 
 def prepare_reference(src, dst, max_seconds):
-    """Any audio format -> mono 24 kHz 16-bit WAV, trimmed to max_seconds."""
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-t", str(max_seconds),
-           "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dst)]
+    """Any audio format -> mono 24 kHz 16-bit WAV, leading silence removed, trimmed to max_seconds."""
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src),
+           "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.2",
+           "-t", str(max_seconds), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dst)]
     subprocess.run(cmd, check=True)
 
 
