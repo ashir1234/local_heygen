@@ -10,6 +10,11 @@ jobs/*
 assets/**/*.wav
 assets/**/*.mp3
 assets/**/*.flac
+assets/**/*.ogg
+assets/**/*.opus
+assets/**/*.m4a
+assets/**/*.webm
+assets/**/*.aac
 assets/**/*.mp4
 assets/**/*.mov
 assets/**/*.mkv
