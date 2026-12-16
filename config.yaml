@@ -1,0 +1,17 @@
+# Avatar Studio configuration.
+
+paths:
+  # Large model repos/weights live on the WSL-native filesystem (much faster than /mnt/c).
+  models: /home/studio/avatar-studio-models
+  conda: /home/studio/miniforge3
+  assets: assets
+  jobs: jobs
+
+tts:
+  engine: qwen3            # qwen3 | indextts2
+  language: Auto           # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian
+  max_ref_seconds: 15      # voice sample is trimmed to this length before cloning
+  qwen3_attention: sdpa    # sdpa | flash_attention_2 (flash-attn measured slower on this machine: RTF 2.0 vs 1.5)
+  python:
+    qwen3: /home/studio/miniforge3/envs/as-tts/bin/python
+    indextts2: /home/studio/avatar-studio-models/index-tts/.venv/bin/python

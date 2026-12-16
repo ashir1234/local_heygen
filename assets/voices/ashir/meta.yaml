@@ -1,0 +1,7 @@
+display_name: Ashir
+owner: Ashir
+consent: true
+created: 2026-12-16
+sample: sample.ogg
+# Exact words spoken in the sample (improves cloning for engines that use it). Leave empty if unknown.
+transcript: ""

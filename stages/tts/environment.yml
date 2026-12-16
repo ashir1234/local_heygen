@@ -1,0 +1,13 @@
+# Env for the Qwen3-TTS engine. IndexTTS-2 uses its own uv-managed .venv (see setup.sh).
+name: as-tts
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - torch==2.8.0
+      - torchaudio==2.8.0
+      - qwen-tts==0.1.1
+      - pyyaml==6.0.3

@@ -1,0 +1,23 @@
+# Cloned model repos and weights
+models/*
+!models/.gitkeep
+
+# Job outputs
+jobs/*
+!jobs/.gitkeep
+
+# Avatar / voice media (meta.yaml files are kept)
+assets/**/*.wav
+assets/**/*.mp3
+assets/**/*.flac
+assets/**/*.mp4
+assets/**/*.mov
+assets/**/*.mkv
+assets/**/*.png
+assets/**/*.jpg
+assets/**/*.jpeg
+assets/avatars/*/cache/
+
+__pycache__/
+*.pyc
+.gradio/
