@@ -20,7 +20,7 @@ avatar:
   min_coverage: 0.9        # share of checked frames that must contain exactly one face
 
 lipsync:
-  engine: musetalk         # musetalk | latentsync
+  engine: latentsync       # latentsync (sharper, ~10x real time) | musetalk (~1x real time, softer mouth)
   python:
     musetalk: /home/studio/miniforge3/envs/as-musetalk/bin/python
     latentsync: /home/studio/miniforge3/envs/as-latentsync/bin/python
