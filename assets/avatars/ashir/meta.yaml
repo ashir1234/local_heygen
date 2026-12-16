@@ -2,4 +2,6 @@ display_name: Ashir
 owner: Ashir
 consent: true
 created: 2026-12-16
-source: sample.mp4
+# First 31 s of sample_video.mp4 (re-recorded 2026-12-17); hands come in front of the chin after ~0:33.
+# Cut losslessly: ffmpeg -i sample_video.mp4 -t 31 -c copy source_trim.mp4
+source: source_trim.mp4

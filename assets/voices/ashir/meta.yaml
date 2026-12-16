@@ -2,7 +2,8 @@ display_name: Ashir
 owner: Ashir
 consent: true
 created: 2026-12-16
-# Audio of assets/avatars/ashir/sample.mp4 (the old 9 s voice note is kept as sample.ogg).
-sample: sample.wav
-# Exact words spoken in the sample (improves cloning for engines that use it). Empty = auto-transcribe with whisper.
+# 58 s read-aloud recording (2026-12-17). Older samples: sample.wav (from the first video), sample.ogg (voice note).
+sample: sample_voice.wav
+# Exact words of the *trimmed* reference (first tts.max_ref_seconds, cut at a pause). Empty = auto-transcribe with
+# whisper, which always matches the trimmed audio; a full-paragraph transcript here would not.
 transcript: ""

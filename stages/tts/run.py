@@ -51,18 +51,28 @@ def resolve_voice(voice):
 
 
 def prepare_reference(src, dst, max_seconds):
-    """Any audio format -> mono 24 kHz 16-bit WAV, leading silence removed, trimmed to max_seconds."""
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src),
-           "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.2",
-           "-t", str(max_seconds), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dst)]
-    subprocess.run(cmd, check=True)
+    """Any audio format -> mono 24 kHz 16-bit WAV, leading silence removed, cut at the last pause before
+    max_seconds (a word cut off mid-way at the end of the reference degrades Qwen3 ICL cloning)."""
+    full = Path(dst).with_suffix(".full.wav")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src),
+                    "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.2",
+                    "-t", str(max_seconds + 1), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(full)], check=True)
+    log = subprocess.run(["ffmpeg", "-v", "info", "-nostats", "-i", str(full), "-af",
+                          "silencedetect=noise=-35dB:d=0.25", "-f", "null", "-"], capture_output=True, text=True).stderr
+    pauses = [float(line.split("silence_start:")[1]) for line in log.splitlines() if "silence_start:" in line]
+    pauses = [p for p in pauses if max_seconds / 2 <= p <= max_seconds]
+    cut = pauses[-1] + 0.15 if pauses else max_seconds
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(full), "-t", f"{cut:.2f}",
+                    "-c:a", "pcm_s16le", str(dst)], check=True)
+    full.unlink()
+    return cut
 
 
 def auto_transcript(sample, ref_wav, max_seconds, language, models_dir, tts_cfg):
     """Transcribe the trimmed reference with faster-whisper, cached per (sample hash, max_ref_seconds).
     Returns (text, 'cached' | 'new')."""
     cache_path = sample.parent / "transcript_cache.txt"
-    key = f"{hashlib.sha256(sample.read_bytes()).hexdigest()}:{max_seconds}"
+    key = f"{hashlib.sha256(sample.read_bytes()).hexdigest()}:{max_seconds}:pause-cut"
     cache = (yaml.safe_load(cache_path.read_text()) if cache_path.exists() else None) or {}
     if cache.get(key):
         return cache[key], "cached"
@@ -185,7 +195,8 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         ref_wav = Path(tmp) / "ref.wav"
-        prepare_reference(sample, ref_wav, max_ref)
+        ref_seconds = prepare_reference(sample, ref_wav, max_ref)
+        print(f"[tts] reference: first {ref_seconds:.1f}s of {sample.name} (cut at a pause, max {max_ref}s)")
 
         ref_text = (args.ref_text if args.ref_text is not None else (meta.get("transcript") or "")).strip()
         whisper_s = 0.0
