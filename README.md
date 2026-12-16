@@ -109,6 +109,19 @@ Measured on the 4090 (480x864 avatar, 25 fps):
 | LatentSync | 10 s | 128 s | 13.1 GiB | ~10x real time; 20.3 of 23 GB in use on the card |
 | LatentSync | 56 s | 1707 s | 14.8 GiB | slows to ~29x real time, see troubleshooting |
 
+### Final encode (`orchestrator/mux.py`)
+
+```bash
+~/miniforge3/envs/as-orch/bin/python -m orchestrator.mux --video lipsync.mp4 --audio speech.wav --out final.mp4
+```
+
+Normalizes the speech to -16 LUFS (two-pass EBU R128 `loudnorm`, true peak -1.5 dB), encodes AAC 192k / 48 kHz,
+and writes the MP4 with `+faststart`. H.264 video from the lip-sync stage is stream-copied (no second generation
+loss); other codecs are encoded with libx264 (`mux.preset`, `mux.crf`). `--audio` defaults to the video's own track.
+
+Face restore (CodeFormer/GFPGAN) is not built: CodeFormer is non-commercial only and GFPGAN's weights are unclear
+(see `LICENSES.md`).
+
 ## Troubleshooting
 
 - **flash-attn**: not installed. Building it from PyPI fails with `CUDA_HOME environment variable is not set`

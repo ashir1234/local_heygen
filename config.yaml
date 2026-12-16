@@ -41,6 +41,15 @@ lipsync:
     audio_padding_right: 2
     frame_jpeg_quality: 95 # cached avatar frames
 
+mux:                       # final encode (orchestrator/mux.py)
+  loudness_lufs: -16       # integrated loudness target (EBU R128 two-pass loudnorm)
+  true_peak_db: -1.5
+  loudness_range: 11
+  audio_bitrate: 192k
+  audio_rate: 48000
+  crf: 18                  # used only when the video is not already H.264
+  preset: veryfast
+
 tts:
   engine: qwen3            # qwen3 | indextts2
   language: English        # qwen3: Auto, English, Chinese, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian
