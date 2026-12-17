@@ -9,6 +9,11 @@ paths:
 
 orchestrator:
   python: /home/studio/miniforge3/envs/as-orch/bin/python
+  # Script chunking for TTS: one chunk per paragraph (blank-line separated) so intonation flows across sentences;
+  # paragraphs longer than this are split at sentence ends.
+  max_chunk_chars: 400
+  pause_ms: 250            # silence between chunks of the same paragraph
+  paragraph_pause_ms: 500  # silence between paragraphs
 
 avatar:
   fps: 25                  # MuseTalk/LatentSync are trained on 25 fps
@@ -31,6 +36,7 @@ lipsync:
     guidance_scale: 1.5
     deepcache: true
     seed: 1247
+    segment_seconds: 25    # long speech is processed in segments (cut at pauses) to stay within VRAM
   musetalk:                # MuseTalk v1.5; defaults from its realtime_inference.py
     batch_size: 32
     extra_margin: 10       # extra pixels below the chin in the face crop

@@ -83,12 +83,12 @@ Setup: `bash stages/lipsync/setup.sh [musetalk|latentsync|all]`. Each engine get
 `~/avatar-studio-models/`. Run `run.py` with the python of the engine you pick (`lipsync.python` in `config.yaml`):
 
 ```bash
-# MuseTalk v1.5 (default engine)
-~/miniforge3/envs/as-musetalk/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
-  --audio speech.wav --out lipsync.mp4 --engine musetalk
-# LatentSync 1.6 (fallback; diffusion-based, sharper mouth, much slower, ~18 GB VRAM)
+# LatentSync 1.6 (default; sharper mouth, ~10x real time)
 ~/miniforge3/envs/as-latentsync/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
   --audio speech.wav --out lipsync.mp4 --engine latentsync
+# MuseTalk v1.5 (fast draft; softer mouth, ~1x real time once the avatar is cached)
+~/miniforge3/envs/as-musetalk/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
+  --audio speech.wav --out lipsync.mp4 --engine musetalk
 ```
 
 `--video` is a prepared avatar folder (it uses `cache/video.mp4`); consent in its `meta.yaml` is required.
@@ -96,18 +96,27 @@ If the speech is longer than the clip, frames are ping-pong looped (forward, bac
 no jump cut. The output is H.264 + AAC with the original speech audio.
 
 MuseTalk does a one-time per-avatar preparation (face boxes, blend masks, VAE latents for every frame) and caches
-it in `assets/avatars/<name>/cache/musetalk/`. It is rebuilt only when the avatar video or the `lipsync.musetalk`
-settings change. Frames and masks are stored on disk and streamed, so long or 1080p avatars do not fill RAM.
-LatentSync has no cache; it detects faces on every run.
+it in `assets/avatars/<name>/cache/musetalk/`. LatentSync processes long speech in ~25 s segments (cut at pauses)
+so it stays within the 24 GB card; unfinished segments are kept and skipped on resume.
 
-Measured on the 4090 (480x864 avatar, 25 fps):
+### Orchestrator (`orchestrator/cli.py`)
 
-| Engine | Speech | Total time | Peak VRAM (torch) | Notes |
-|---|---|---|---|---|
-| MuseTalk, first run for an avatar | 56 s | 328 s | 6.9 GiB | 256 s of that is the one-time avatar prep (67.8 s clip) |
-| MuseTalk, cached avatar | 112 s | 100 s | 6.7 GiB | ~0.9x real time; ping-pong loop exercised |
-| LatentSync | 10 s | 128 s | 13.1 GiB | ~10x real time; 20.3 of 23 GB in use on the card |
-| LatentSync | 56 s | 1707 s | 14.8 GiB | slows to ~29x real time, see troubleshooting |
+One command from script to finished video (avatar prep → paragraph TTS → lip-sync → loudness/mux):
+
+```bash
+~/miniforge3/envs/as-orch/bin/python -m orchestrator.cli run \
+  --script script.txt --avatar ashir --voice ashir
+# Resume a crashed or interrupted job (same folder; finished steps are skipped):
+~/miniforge3/envs/as-orch/bin/python -m orchestrator.cli run \
+  --script script.txt --avatar ashir --voice ashir --job-id 20261217-160000
+# Fast draft instead of LatentSync:
+... --lipsync-engine musetalk
+```
+
+Writes `jobs/<job_id>/{script.txt,chunks.txt,tts/,speech.wav,lipsync.mp4,final.mp4,log.txt,params.yaml}`.
+The script is split by blank-line paragraphs (see `orchestrator.max_chunk_chars`) so TTS keeps intonation across
+sentences. With LatentSync, a 60 s script takes roughly 10–12 minutes on the 4090; MuseTalk is much closer to
+real time. Expectation: lips match the speech; eyes/brows/mood still come from the looping source clip.
 
 ### Final encode (`orchestrator/mux.py`)
 
@@ -153,7 +162,6 @@ Face restore (CodeFormer/GFPGAN) is not built: CodeFormer is non-commercial only
   diffusers falls back to the `.bin` file.
 - **`No matching distribution found for mediapipe==0.10.11`** (LatentSync setup): that version was removed from
   PyPI. Only LatentSync's training-data preprocessing and eval use mediapipe, so `setup.sh` skips it.
-- **LatentSync gets ~3x slower per step on long clips**: it keeps every frame on the GPU, and together with the
-  InsightFace/cuDNN sessions (~7 GB) total VRAM passes 24 GB. The Windows driver then silently spills to system
-  RAM ("CUDA sysmem fallback") instead of failing. Keep LatentSync inputs short (~20 s) until the orchestrator
-  feeds it segments.
+- **LatentSync used to get ~3x slower on long clips**: it keeps every frame on the GPU and spilled past 24 GB into
+  system RAM. `run.py` now splits speech into ~25 s segments (cut at pauses) and continues the ping-pong avatar
+  loop across them, so a 40–60 s job stays at ~10x real time.

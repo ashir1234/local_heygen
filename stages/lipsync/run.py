@@ -234,12 +234,57 @@ def run_musetalk(args, models_dir, lcfg, avatar, video, fps):
 
 # ----------------------------------------------------------------------------- LatentSync
 
+def frame_count(path):
+    return int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
+                               "stream=nb_read_packets", "-of", "csv=p=0", str(path)],
+                              check=True, capture_output=True, text=True).stdout.strip())
+
+
+def segment_cuts(audio, seg_seconds, fps):
+    """Split points for long audio: about every seg_seconds, moved back to the middle of a pause when there is one
+    in the preceding half segment, and rounded to whole frames. Returns [(start_s, end_s), ...]."""
+    total = audio_duration(audio)
+    log = subprocess.run(["ffmpeg", "-v", "info", "-nostats", "-i", str(audio), "-af",
+                          "silencedetect=noise=-35dB:d=0.2", "-f", "null", "-"], capture_output=True, text=True).stderr
+    starts = [float(l.split("silence_start:")[1]) for l in log.splitlines() if "silence_start:" in l]
+    ends = [float(l.split("silence_end:")[1].split("|")[0]) for l in log.splitlines() if "silence_end:" in l]
+    mids = [(s + e) / 2 for s, e in zip(starts, ends)]
+
+    cuts, pos = [0.0], 0.0
+    while total - pos > seg_seconds * 1.2:  # don't leave a tiny last segment
+        target = pos + seg_seconds
+        near = [m for m in mids if target - seg_seconds / 2 <= m <= target]
+        cut = round((near[-1] if near else target) * fps) / fps
+        cuts.append(cut)
+        pos = cut
+    cuts.append(total)
+    return list(zip(cuts[:-1], cuts[1:]))
+
+
+def pingpong_video(video, cache):
+    """Avatar video played forward then backward (2n-2 frames), cached; looping it gives the ping-pong sequence."""
+    out = cache / f"pingpong_{file_sha256(video)[:12]}.mp4"
+    if not out.exists():
+        n = frame_count(video)
+        cache.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-filter_complex",
+                        f"[0:v]split[f][r];[r]reverse,trim=start_frame=1:end_frame={n - 1},setpts=PTS-STARTPTS[b];"
+                        "[f][b]concat=n=2:v=1[v]", "-map", "[v]", "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(out)],
+                       check=True)
+    return out
+
+
 def run_latentsync(args, models_dir, lcfg, avatar, video, fps):
-    """Same steps as LatentSync's scripts/inference.py. Its pipeline ping-pong loops the video itself."""
+    """Same model steps as LatentSync's scripts/inference.py, run per segment of about segment_seconds:
+    whole-clip runs keep every frame on the GPU and spill into system RAM on long audio.
+    Each segment gets the next stretch of the ping-pong avatar loop, so motion continues across segments.
+    Finished segments are kept in <out>_segments/ and skipped when the command is run again (resume)."""
     lcfg = lcfg["latentsync"]
     repo = Path(models_dir) / "LatentSync"
     out = Path(args.out)
     tmp = out.parent / f"{out.stem}_latentsync_tmp"
+    seg_dir = out.parent / f"{out.stem}_segments"
 
     t0 = time.time()
     os.chdir(repo)  # LatentSync loads configs/checkpoints from paths relative to its repo root
@@ -271,24 +316,53 @@ def run_latentsync(args, models_dir, lcfg, avatar, video, fps):
     t_load = time.time() - t0
 
     t0 = time.time()
-    raw = out.parent / f"{out.stem}_latentsync_raw.mp4"
-    pipeline(video_path=str(video), audio_path=args.audio, video_out_path=str(raw),
-             num_frames=config.data.num_frames, num_inference_steps=lcfg["inference_steps"],
-             guidance_scale=lcfg["guidance_scale"], weight_dtype=dtype, video_fps=fps,
-             width=config.data.resolution, height=config.data.resolution,
-             mask_image_path=config.data.mask_image_path, temp_dir=str(tmp))
+    loop = pingpong_video(video, avatar / "cache" / "latentsync")
+    period = frame_count(loop)
+    cuts = segment_cuts(args.audio, lcfg["segment_seconds"], fps)
+    seg_dir.mkdir(parents=True, exist_ok=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    segs = []
+    for k, (a, b) in enumerate(cuts):
+        seg = seg_dir / f"seg_{k:03d}.mp4"
+        segs.append(seg)
+        first, n = round(a * fps), round(b * fps) - round(a * fps)
+        if seg.exists():
+            print(f"[lipsync] segment {k + 1}/{len(cuts)} ({a:.1f}-{b:.1f}s): already done")
+            continue
+        print(f"[lipsync] segment {k + 1}/{len(cuts)} ({a:.1f}-{b:.1f}s, {n} frames)")
+        seg_audio, seg_video, raw = tmp / "audio.wav", tmp / "video.mp4", tmp / "raw.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", args.audio, "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}",
+                        "-acodec", "pcm_s16le", str(seg_audio)], check=True)
+        start = first % period  # a few spare frames: LatentSync trims the video to the audio itself
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(loop), "-vf",
+                        f"trim=start_frame={start}:end_frame={start + n + 5},setpts=PTS-STARTPTS",
+                        "-frames:v", str(n + 5), "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", str(seg_video)],
+                       check=True)
+        pipeline(video_path=str(seg_video), audio_path=str(seg_audio), video_out_path=str(raw),
+                 num_frames=config.data.num_frames, num_inference_steps=lcfg["inference_steps"],
+                 guidance_scale=lcfg["guidance_scale"], weight_dtype=dtype, video_fps=fps,
+                 width=config.data.resolution, height=config.data.resolution,
+                 mask_image_path=config.data.mask_image_path, temp_dir=str(tmp / "pipeline"))
+        # Exactly n frames (LatentSync can return a frame or two fewer), so later segments stay in sync.
+        part = seg.with_suffix(".part.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-vf",
+                        f"tpad=stop_mode=clone:stop=10,trim=end_frame={n}", "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", str(part)],
+                       check=True)
+        part.rename(seg)
     t_gen = time.time() - t0
 
-    # LatentSync writes 16 kHz audio; put the original speech back (video stream copied as-is).
+    # Join the segments and put the original speech back (LatentSync itself writes 16 kHz audio).
     t0 = time.time()
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", args.audio, "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-acodec", "aac", "-b:a", "192k", "-shortest", str(out)], check=True)
-    raw.unlink()
+    concat = tmp / "segments.txt"
+    concat.write_text("".join(f"file '{s}'\n" for s in segs))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat), "-i", args.audio,
+                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-acodec", "aac", "-b:a", "192k", "-shortest",
+                    str(out)], check=True)
     shutil.rmtree(tmp, ignore_errors=True)
-    frames = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
-                                 "stream=nb_read_packets", "-of", "csv=p=0", str(out)],
-                                check=True, capture_output=True, text=True).stdout.strip())
-    return {"load": t_load, "generate+encode": t_gen, "mux": time.time() - t0}, frames
+    # Keep seg_dir so a re-run that lost lipsync.mp4 can re-join without regenerating.
+    return {"load": t_load, f"generate+encode ({len(cuts)} segments)": t_gen, "join": time.time() - t0}, frame_count(out)
 
 
 def main():
