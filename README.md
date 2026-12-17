@@ -1,179 +1,178 @@
 # Avatar Studio
 
-Local, self-hosted replacement for HeyGen: script + source video + voice sample -> lip-synced MP4.
-Everything runs inside WSL2 (Ubuntu 24.04) on an RTX 4090. Full docs are written in Phase 8.
+Local, self-hosted HeyGen replacement: a text script + a source video + a voice sample → an MP4 of that person saying the script in their cloned voice, with lip-sync.
 
-## Setup from scratch (so far)
+Runs entirely inside **WSL2 (Ubuntu 24.04)** on an RTX 4090. No paid or cloud APIs at generation time.
 
-1. Windows: recent NVIDIA driver (no CUDA toolkit needed inside WSL; the driver exposes the GPU).
+## Setup from scratch
+
+1. **Windows:** recent NVIDIA driver (no CUDA toolkit needed in WSL; the driver exposes the GPU).
 2. `wsl --install -d Ubuntu-24.04`, create a normal user (we use `studio`).
-3. Inside WSL (as root): `apt-get install -y ffmpeg git git-lfs build-essential wget curl libgl1 libglib2.0-0 sox`
+3. Inside WSL as root:
+   ```bash
+   apt-get install -y ffmpeg git git-lfs build-essential wget curl libgl1 libglib2.0-0 sox
+   ```
 4. As `studio`: install [Miniforge](https://github.com/conda-forge/miniforge) to `~/miniforge3`.
-5. `bash scripts/check_env.sh` must print `ALL CHECKS PASSED`.
+5. Optional but recommended: in `%UserProfile%\.wslconfig` set `memory=24GB` so long LatentSync jobs have headroom, then `wsl --shutdown`.
+6. Clone this repo (or open it) at e.g. `/mnt/c/AI/local_heygen/avatar-studio`.
+7. Create a throwaway CUDA check env once, then verify:
+   ```bash
+   source ~/miniforge3/etc/profile.d/conda.sh
+   conda create -y -n torchcheck python=3.12
+   conda activate torchcheck
+   pip install torch --index-url https://download.pytorch.org/whl/cu128
+   bash scripts/check_env.sh   # must print ALL CHECKS PASSED
+   ```
+8. Install stages (several GB of weights; ask before any single download >20 GB):
+   ```bash
+   bash scripts/setup_all.sh
+   # or step by step:
+   bash scripts/setup_orchestrator.sh
+   bash stages/tts/setup.sh all
+   bash stages/lipsync/setup.sh all
+   ```
 
-The project lives on the Windows drive (`/mnt/c/AI/local_heygen/avatar-studio`) so it is visible in the IDE,
-but model repos and weights go to `~/avatar-studio-models` (WSL-native disk; `/mnt/c` is very slow for many small files).
-Change `paths.models` in `config.yaml` to move them.
-
-Orchestrator env (no torch) + YuNet face detector: `bash scripts/setup_orchestrator.sh`.
+The project can live on the Windows drive so the IDE sees it, but **model repos and weights** go to `~/avatar-studio-models` (WSL-native disk). `/mnt/c` is very slow for many small files. Change `paths.models` in `config.yaml` to move them.
 
 ## Adding an avatar
 
-1. Put the clip in `assets/avatars/<name>/source.mp4` (mov/mkv/webm also fine).
+1. Put the clip in `assets/avatars/<name>/source.mp4` (mov/mkv/webm also fine), **or** use the UI **Add avatar** tab.
 2. Create `assets/avatars/<name>/meta.yaml`:
    ```yaml
    display_name: Ashir
    owner: Ashir
-   consent: true        # the person agreed to be used as an avatar; nothing runs without this
+   consent: true        # required — nothing runs without this
    created: 2026-12-16
+   source: source.mp4   # optional if the file is named source.*
    ```
 3. `~/miniforge3/envs/as-orch/bin/python -m orchestrator.avatar prepare <name>`
 
-This writes `cache/video.mp4` (25 fps, shorter side capped at 1080, audio stripped) and `cache/prep.yaml` with
-face-detection stats. It fails if fewer than 90% of checked frames contain exactly one face, and lists the problem
-timestamps. Re-running is instant unless the source or the `avatar:` settings in `config.yaml` change (`--force` redoes it).
+This writes `cache/video.mp4` (25 fps, shorter side ≤ 1080, audio stripped) and `cache/prep.yaml`. It fails if fewer than 90% of checked frames contain exactly one face. Re-running is instant unless the source or `avatar:` settings change (`--force` redoes it).
+
+## Adding a voice
+
+1. Put a sample in `assets/voices/<name>/sample.wav` (ogg/mp3/m4a also fine), **or** use the UI **Add voice** tab.
+2. `meta.yaml` with `consent: true`, optional `transcript:` of the sample (improves Qwen3 cloning), and `sample: sample.wav`.
 
 ## Recording guide
 
-**Source video:** 1 to 2 minutes, facing the camera, even front lighting, plain background, natural small head
-movements, mouth closed between sentences, no hands near the face, 1080p (phone landscape or portrait both work).
-Only one person in frame. Lock exposure/focus on the phone if possible.
+**Source video (expressions come only from this clip):**
+- 1–2 minutes, **look at the lens the whole time**, even front lighting, plain still background.
+- Natural small head movement and blinks; **mouth closed** between sentences; **hands away from the face**.
+- Slightly friendly, steady energy that matches how you want the videos to feel.
+- Prefer **1080p** from the phone’s rear camera; send the original file (not a messaging-app compress).
+- Lock exposure/focus. Only one person in frame.
 
-**Voice sample:** 30 to 60 seconds of clean speech, quiet room, no music, one speaker, normal speaking pace.
-Use a voice-recorder app rather than a messaging voice note (those are heavily compressed).
+**Voice sample:**
+- 30–60 s of clean speech in a quiet room; voice-recorder app to **WAV**, not a WhatsApp note.
+- Speak the way you want the clone to sound (energy and intonation are copied too).
+- Hold the phone ~20 cm from the mouth. A known transcript of the sample helps Qwen3.
 
-## Stages
-
-### TTS (`stages/tts`)
-
-Setup: `bash stages/tts/setup.sh [qwen3|indextts2|all]`. Qwen3-TTS gets the conda env `as-tts`; IndexTTS-2 uses
-its own uv venv at `~/avatar-studio-models/index-tts/.venv` (its official install method).
-
-```bash
-# Qwen3-TTS (default engine)
-~/miniforge3/envs/as-tts/bin/python stages/tts/run.py --engine qwen3 --language English \
-  --text "Hello there." --voice assets/voices/ashir --out out.wav
-# IndexTTS-2 (fallback)
-~/avatar-studio-models/index-tts/.venv/bin/python stages/tts/run.py --engine indextts2 \
-  --text "Hello there." --voice assets/voices/ashir --out out.wav
-```
-
-Batch mode (what the orchestrator uses; loads the model and builds the voice prompt once):
+## One-command generate
 
 ```bash
-~/miniforge3/envs/as-tts/bin/python stages/tts/run.py --chunks-file chunks.txt --voice assets/voices/ashir --out-dir chunks/
-# -> chunks/chunk_000.wav, chunk_001.wav, ...  (one line of chunks.txt per chunk)
-```
-
-`--voice` takes a voice folder or an audio file inside one; any format ffmpeg reads works (ogg, mp3, m4a, wav).
-The stage refuses to run unless that folder's `meta.yaml` says `consent: true`.
-
-Qwen3-TTS clones best in ICL mode, which needs a transcript of the sample. Order: `--ref-text`, then
-`meta.yaml: transcript`, then an automatic faster-whisper transcript of the trimmed sample, cached in
-`assets/voices/<name>/transcript_cache.txt` (keyed by sample hash + `max_ref_seconds`, so it runs once).
-Whisper is freed before the TTS model loads. If the auto transcript is wrong, put the correct text in `meta.yaml`.
-The log line `[tts] clone mode: ...` says which mode was used.
-
-Languages: Qwen3-TTS supports zh/en/ja/ko/de/fr/ru/pt/es/it; IndexTTS-2 only en/zh. Neither supports Urdu/Hindi.
-
-### Lip-sync (`stages/lipsync`)
-
-Setup: `bash stages/lipsync/setup.sh [musetalk|latentsync|all]`. Each engine gets its own conda env
-(`as-musetalk`: torch 2.0.1/cu118 + mmcv/mmpose; `as-latentsync`: torch 2.5.1/cu121) with repo and weights in
-`~/avatar-studio-models/`. Run `run.py` with the python of the engine you pick (`lipsync.python` in `config.yaml`):
-
-```bash
-# LatentSync 1.6 (default; sharper mouth, ~10x real time)
-~/miniforge3/envs/as-latentsync/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
-  --audio speech.wav --out lipsync.mp4 --engine latentsync
-# MuseTalk v1.5 (fast draft; softer mouth, ~1x real time once the avatar is cached)
-~/miniforge3/envs/as-musetalk/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
-  --audio speech.wav --out lipsync.mp4 --engine musetalk
-```
-
-`--video` is a prepared avatar folder (it uses `cache/video.mp4`); consent in its `meta.yaml` is required.
-If the speech is longer than the clip, frames are ping-pong looped (forward, backward, forward, ...) so there is
-no jump cut. The output is H.264 + AAC with the original speech audio.
-
-MuseTalk does a one-time per-avatar preparation (face boxes, blend masks, VAE latents for every frame) and caches
-it in `assets/avatars/<name>/cache/musetalk/`. LatentSync processes long speech in ~25 s segments (cut at pauses)
-so it stays within the 24 GB card; unfinished segments are kept and skipped on resume.
-
-### Orchestrator (`orchestrator/cli.py`)
-
-One command from script to finished video (avatar prep → paragraph TTS → lip-sync → loudness/mux):
-
-```bash
+# Inside WSL, from the avatar-studio directory:
 ~/miniforge3/envs/as-orch/bin/python -m orchestrator.cli run \
   --script script.txt --avatar ashir --voice ashir
-# Resume a crashed or interrupted job (same folder; finished steps are skipped):
-~/miniforge3/envs/as-orch/bin/python -m orchestrator.cli run \
-  --script script.txt --avatar ashir --voice ashir --job-id 20261217-160000
-# Fast draft instead of LatentSync:
+# Fast draft (MuseTalk) instead of LatentSync:
 ... --lipsync-engine musetalk
+# Resume a crashed job:
+... --job-id 20261217-160000
 ```
 
-Writes `jobs/<job_id>/{script.txt,chunks.txt,tts/,speech.wav,lipsync.mp4,final.mp4,log.txt,params.yaml}`.
-The script is split by blank-line paragraphs (see `orchestrator.max_chunk_chars`) so TTS keeps intonation across
-sentences. With LatentSync, a 60 s script takes roughly 10–12 minutes on the 4090; MuseTalk is much closer to
-real time. Expectation: lips match the speech; eyes/brows/mood still come from the looping source clip.
+Writes `jobs/<job_id>/{script.txt,chunks.txt,tts/,speech.wav,lipsync.mp4,final.mp4,log.txt}`.
+Script is split by blank-line paragraphs so TTS keeps intonation across sentences.
 
-### UI (`orchestrator/app.py`)
+| Engine | ~60 s script on a 4090 | Mouth quality |
+|---|---|---|
+| **LatentSync** (default) | ~10–12 min | Sharper |
+| **MuseTalk** | closer to real time after first avatar prep | Softer |
+
+Lips follow the speech; eyes / brows / mood still come from the looping source clip. Photo mode (InfiniteTalk) is not built yet.
+
+## UI
 
 ```bash
+# From PowerShell:
+wsl -d Ubuntu-24.04 --cd /mnt/c/AI/local_heygen/avatar-studio -- \
+  /home/studio/miniforge3/envs/as-orch/bin/python -m orchestrator.app
+
+# Or from an Ubuntu shell:
 ~/miniforge3/envs/as-orch/bin/python -m orchestrator.app          # http://127.0.0.1:7860
-# LAN access (requires a username/password):
+
+# LAN + basic auth:
 AVATAR_STUDIO_USER=studio AVATAR_STUDIO_PASSWORD='…' \
   ~/miniforge3/envs/as-orch/bin/python -m orchestrator.app --lan
 ```
 
-Tabs: Generate (script, avatar, voice, engine, live log, video, job history), Add avatar, Add voice.
-Consent checkboxes on the add forms are mandatory. Face restore is not offered (licensing).
+If port 7860 is busy: `wsl -d Ubuntu-24.04 -- bash -c 'fuser -k 7860/tcp'`.
 
-### Final encode (`orchestrator/mux.py`)
+## Smoke test
 
 ```bash
-~/miniforge3/envs/as-orch/bin/python -m orchestrator.mux --video lipsync.mp4 --audio speech.wav --out final.mp4
+bash scripts/smoke_test.sh
+# Optional: SMOKE_ENGINE=latentsync bash scripts/smoke_test.sh
 ```
 
-Normalizes the speech to -16 LUFS (two-pass EBU R128 `loudnorm`, true peak -1.5 dB), encodes AAC 192k / 48 kHz,
-and writes the MP4 with `+faststart`. H.264 video from the lip-sync stage is stream-copied (no second generation
-loss); other codecs are encoded with libx264 (`mux.preset`, `mux.crf`). `--audio` defaults to the video's own track.
+Runs a ~10 s job (MuseTalk by default), checks consent refusal, H.264/AAC, loudness near −16 LUFS, and `+faststart`. Prints `SMOKE PASS` or exits non-zero.
 
-Face restore (CodeFormer/GFPGAN) is not built: CodeFormer is non-commercial only and GFPGAN's weights are unclear
-(see `LICENSES.md`).
+## Stages (manual)
+
+### TTS
+
+```bash
+bash stages/tts/setup.sh [qwen3|indextts2|all]
+~/miniforge3/envs/as-tts/bin/python stages/tts/run.py --engine qwen3 --language English \
+  --text "Hello there." --voice assets/voices/ashir --out out.wav
+```
+
+Qwen3 reference audio is cut at the last pause before `tts.max_ref_seconds` (default 25). Empty `transcript:` → faster-whisper auto-transcript (ICL mode), cached per sample hash.
+
+Languages: Qwen3 zh/en/ja/ko/de/fr/ru/pt/es/it; IndexTTS-2 en/zh. Neither supports Urdu/Hindi yet.
+
+### Lip-sync
+
+```bash
+bash stages/lipsync/setup.sh [musetalk|latentsync|all]
+~/miniforge3/envs/as-latentsync/bin/python stages/lipsync/run.py --video assets/avatars/ashir \
+  --audio speech.wav --out lipsync.mp4 --engine latentsync
+```
+
+Long LatentSync jobs are split into ~25 s segments (cut at pauses) so VRAM stays on the card.
+
+### Final encode
+
+```bash
+~/miniforge3/envs/as-orch/bin/python -m orchestrator.mux \
+  --video lipsync.mp4 --audio speech.wav --out final.mp4
+```
+
+Two-pass loudnorm to −16 LUFS, AAC 192k / 48 kHz, `+faststart`. Already-H.264 video is stream-copied.
+
+Face restore (CodeFormer / GFPGAN) is **not** installed — see `LICENSES.md`.
+
+## Licenses
+
+See [`LICENSES.md`](LICENSES.md). Notable flags:
+- **MuseTalk** — commercial use unclear (HDTF training data).
+- **LatentSync** — OpenRAIL++ weights OK with restrictions; its InsightFace `buffalo_l` detector is **non-commercial research only**.
+- **CodeFormer** — non-commercial; not installed.
+
+Only use faces and voices of people who have given consent (`consent: true` in `meta.yaml`).
 
 ## Troubleshooting
 
-- **flash-attn**: not installed. Building it from PyPI fails with `CUDA_HOME environment variable is not set`
-  (needs a full CUDA toolkit), and with the official prebuilt wheel it made Qwen3-TTS *slower* on the 4090
-  (RTF 2.0 vs 1.6 with `sdpa`).
-- **faster-whisper: `TypeError: open() got an unexpected keyword argument 'metadata_errors'`**: faster-whisper 1.2.1's
-  PyAV decoder is incompatible with PyAV 19.x. `run.py` decodes audio with ffmpeg and passes a numpy array instead.
-- **`syntax error near unexpected token` at the end of a setup script that was running**: bash reads scripts
-  incrementally; editing a `.sh` file while it runs corrupts that run. Re-run it.
-- **IndexTTS-2 first run takes ~7 minutes to "load"**: it downloads helper models (w2v-BERT, BigVGAN, etc.) into
-  `~/.cache/huggingface` on first use. Later loads take ~20 s.
-- **Calling WSL from PowerShell**: PowerShell rewrites nested `"` quotes inside `wsl ... bash -c '...'`. Put
-  multi-step logic in a `.sh` file and call that. It also mangles ffmpeg's `-c:a` / `-c:v` when passed through
-  `wsl` (`Unable to choose an output format for 'pcm_s16le'`); use `-acodec` / `-vcodec` or run from a WSL shell.
-
-- **`$'\r': command not found` / `set: -: invalid option` when running a `.sh` file**: the file has Windows
-  CRLF line endings. `.gitattributes` forces LF on checkout; for files edited on Windows run `sed -i 's/\r$//' <file>`.
-- **`Failed to initialize NumPy` warning in `check_env.sh`**: harmless; the `torchcheck` env only contains torch.
-- **`Failed to build 'chumpy'` / `No module named 'pip'` (MuseTalk setup)**: chumpy (an mmpose dependency) imports
-  pip in its `setup.py`, which is missing inside pip's isolated build env. `setup.sh` installs it with
-  `--no-build-isolation` first.
-- **`No module named 'pkg_resources'` from mmengine/mmpose**: setuptools 81+ removed `pkg_resources`.
-  `environment.yml` pins `setuptools<81`; in an existing env: `pip install setuptools==80.9.0`.
-- **`gdown: error: unrecognized arguments: --id`**: gdown 5+ dropped `--id`; pass the file id as a plain argument.
-- **MuseTalk hangs then `URLError: Connection timed out` on first run**: its S3FD face detector downloads from
-  adrianbulat.com, which is often unreachable. `setup.sh` pre-seeds `~/.cache/torch/hub/checkpoints/s3fd-619a316812.pth`
-  from a Hugging Face mirror and checks the SHA-256.
-- **`no file named diffusion_pytorch_model.safetensors found in directory models/sd-vae`** (MuseTalk): harmless,
-  diffusers falls back to the `.bin` file.
-- **`No matching distribution found for mediapipe==0.10.11`** (LatentSync setup): that version was removed from
-  PyPI. Only LatentSync's training-data preprocessing and eval use mediapipe, so `setup.sh` skips it.
-- **LatentSync used to get ~3x slower on long clips**: it keeps every frame on the GPU and spilled past 24 GB into
-  system RAM. `run.py` now splits speech into ~25 s segments (cut at pauses) and continues the ping-pong avatar
-  loop across them, so a 40–60 s job stays at ~10x real time.
+- **PowerShell can’t run `~/miniforge3/...`**: that path is WSL-only. Prefix with `wsl -d Ubuntu-24.04 --cd /mnt/c/AI/local_heygen/avatar-studio --`, or open an Ubuntu shell first.
+- **`OSError: Cannot find empty port in range: 7860-7860`**: another Gradio is already bound; open http://127.0.0.1:7860 or `fuser -k 7860/tcp`.
+- **`$'\r': command not found` / `set: -: invalid option`**: CRLF line endings. `.gitattributes` forces LF on checkout; for a local edit run `sed -i 's/\r$//' <file>`.
+- **Calling WSL from PowerShell**: nested `"` quotes get mangled; put multi-step logic in a `.sh` file. ffmpeg’s `-c:a` / `-c:v` also get mangled through `wsl` — use `-acodec` / `-vcodec` or a WSL shell.
+- **flash-attn**: not installed. Building needs `CUDA_HOME`; the prebuilt wheel was *slower* than `sdpa` on this 4090.
+- **faster-whisper `metadata_errors`**: PyAV 19.x incompatibility; TTS decodes via ffmpeg → numpy instead.
+- **Editing a `.sh` while it runs**: bash reads scripts incrementally and can hit a syntax error at the end; re-run.
+- **IndexTTS-2 first “load” ~7 min**: downloads helpers into `~/.cache/huggingface`; later ~20 s.
+- **`Failed to build 'chumpy'`**: install with `--no-build-isolation` (done in `stages/lipsync/setup.sh`).
+- **`No module named 'pkg_resources'`**: pin `setuptools<81` (`pip install setuptools==80.9.0`).
+- **`gdown: unrecognized arguments: --id`**: gdown 5+ wants the file id as a plain argument.
+- **MuseTalk S3FD timeout**: `adrianbulat.com` often unreachable; setup pre-seeds the weights from Hugging Face and checks SHA-256.
+- **`mediapipe==0.10.11` missing**: skipped; LatentSync inference does not need it.
+- **LatentSync used to crawl on long clips**: whole-clip VRAM spill; now segmented at ~25 s.
