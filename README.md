@@ -118,6 +118,18 @@ The script is split by blank-line paragraphs (see `orchestrator.max_chunk_chars`
 sentences. With LatentSync, a 60 s script takes roughly 10–12 minutes on the 4090; MuseTalk is much closer to
 real time. Expectation: lips match the speech; eyes/brows/mood still come from the looping source clip.
 
+### UI (`orchestrator/app.py`)
+
+```bash
+~/miniforge3/envs/as-orch/bin/python -m orchestrator.app          # http://127.0.0.1:7860
+# LAN access (requires a username/password):
+AVATAR_STUDIO_USER=studio AVATAR_STUDIO_PASSWORD='…' \
+  ~/miniforge3/envs/as-orch/bin/python -m orchestrator.app --lan
+```
+
+Tabs: Generate (script, avatar, voice, engine, live log, video, job history), Add avatar, Add voice.
+Consent checkboxes on the add forms are mandatory. Face restore is not offered (licensing).
+
 ### Final encode (`orchestrator/mux.py`)
 
 ```bash

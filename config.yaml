@@ -15,6 +15,12 @@ orchestrator:
   pause_ms: 250            # silence between chunks of the same paragraph
   paragraph_pause_ms: 500  # silence between paragraphs
 
+ui:
+  port: 7860
+  # Used only with `python -m orchestrator.app --lan` (or set AVATAR_STUDIO_USER / AVATAR_STUDIO_PASSWORD).
+  lan_user: ""
+  lan_password: ""
+
 avatar:
   fps: 25                  # MuseTalk/LatentSync are trained on 25 fps
   max_short_side: 1080     # "1080p max": the shorter side is capped, aspect ratio kept
